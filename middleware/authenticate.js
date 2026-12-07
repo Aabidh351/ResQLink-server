@@ -4,7 +4,7 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 const authBaseURL = process.env.BETTER_AUTH_URL;
 
 const JWKS = createRemoteJWKSet(
-  new URL("/api/auth/jwks", authBaseURL)
+  new URL("http://localhost:5000/api/auth/jwks")
 );
 
 export async function authenticate(req, res, next) {
@@ -28,8 +28,10 @@ export async function authenticate(req, res, next) {
 
     next();
   } catch (error) {
-    return res.status(401).json({
-      message: "Invalid or expired token.",
-    });
-  }
+  console.error("JWT verification failed:", error);
+
+  return res.status(401).json({
+    message: "Invalid or expired token.",
+  });
+}
 }
