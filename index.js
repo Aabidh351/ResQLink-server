@@ -16,6 +16,8 @@ const port = process.env.PORT || 5000;
 
 app.use(cors());
 
+// Test
+
 
 app.all("/api/auth/*splat", toNodeHandler(auth));
 
