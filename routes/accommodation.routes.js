@@ -10,6 +10,8 @@ import {
   getOrganizationAccommodationRequests,
   reviewAccommodationRequest,
   completeAccommodationRequest,
+  updateMyAccommodationRequest,
+  deleteMyAccommodationRequest,
 } from "../controllers/accommodation.controller.js";
 
 const router = express.Router();
@@ -28,6 +30,22 @@ router.get(
   authenticate,
   authorize("citizen"),
   getMyAccommodationRequests
+);
+
+// Citizen: edit their own pending request
+router.patch(
+  "/:id",
+  authenticate,
+  authorize("citizen"),
+  updateMyAccommodationRequest
+);
+
+// Citizen: delete their own pending request
+router.delete(
+  "/:id",
+  authenticate,
+  authorize("citizen"),
+  deleteMyAccommodationRequest
 );
 
 // Organization: view requests for its shelters

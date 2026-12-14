@@ -443,3 +443,187 @@ export async function completeAccommodationRequest(req, res) {
     });
   }
 }
+
+
+// Citizen: edit their own pending accommodation request
+
+export async function updateMyAccommodationRequest(req, res) {
+  try {
+    const { id } = req.params;
+    const {
+      shelterId,
+      numberOfPeople,
+      requiredDate,
+      additionalInformation,
+    } = req.body;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).json({
+        message: "Invalid accommodation request ID.",
+      });
+    }
+
+    if (
+      !ObjectId.isValid(shelterId) ||
+      !Number.isInteger(numberOfPeople) ||
+      numberOfPeople <= 0 ||
+      typeof requiredDate !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(requiredDate) ||
+      (additionalInformation !== undefined &&
+        typeof additionalInformation !== "string")
+    ) {
+      return res.status(400).json({
+        message: "Please provide valid accommodation request information.",
+      });
+    }
+
+    // Validate the required date.
+    const [year, month, day] = requiredDate.split("-").map(Number);
+    const selectedDate = new Date(Date.UTC(year, month - 1, day));
+
+    if (
+      selectedDate.getUTCFullYear() !== year ||
+      selectedDate.getUTCMonth() !== month - 1 ||
+      selectedDate.getUTCDate() !== day
+    ) {
+      return res.status(400).json({
+        message: "Please provide a valid required date.",
+      });
+    }
+
+    // Get today's date using Bangladesh local time.
+    const todayParts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Dhaka",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).formatToParts(new Date());
+
+    const today = `${todayParts.find((part) => part.type === "year").value}-${
+      todayParts.find((part) => part.type === "month").value
+    }-${
+      todayParts.find((part) => part.type === "day").value
+    }`;
+
+    if (requiredDate < today) {
+      return res.status(400).json({
+        message: "Required date cannot be in the past.",
+      });
+    }
+
+    // Find the citizen's own pending request.
+    const existingRequest = await accommodationRequests.findOne({
+      _id: new ObjectId(id),
+      citizenId: req.user.id,
+      status: "pending",
+    });
+
+    if (!existingRequest) {
+      return res.status(404).json({
+        message: "Pending accommodation request not found.",
+      });
+    }
+
+    // Find the selected verified shelter.
+    const shelter = await shelters.findOne({
+      _id: new ObjectId(shelterId),
+      verificationStatus: "verified",
+    });
+
+    if (!shelter) {
+      return res.status(404).json({
+        message: "Verified shelter not found.",
+      });
+    }
+
+    const shelterChanged =
+      !existingRequest.shelterId.equals(new ObjectId(shelterId));
+
+    const peopleCountChanged =
+      existingRequest.numberOfPeople !== numberOfPeople;
+
+    // Check capacity when changing shelters or increasing demand.
+    if (shelterChanged || peopleCountChanged) {
+      const availableCapacity =
+        shelter.totalCapacity -
+        (shelter.occupied || 0) -
+        (shelter.reserved || 0);
+
+      if (numberOfPeople > availableCapacity) {
+        return res.status(409).json({
+          message: "Not enough available shelter capacity.",
+        });
+      }
+    }
+
+    // Update only if the request is still pending and belongs to the citizen.
+    const result = await accommodationRequests.updateOne(
+      {
+        _id: new ObjectId(id),
+        citizenId: req.user.id,
+        status: "pending",
+      },
+      {
+        $set: {
+          shelterId: new ObjectId(shelterId),
+          numberOfPeople,
+          requiredDate,
+          additionalInformation: additionalInformation?.trim() || "",
+          updatedAt: new Date(),
+        },
+      }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(409).json({
+        message: "This request is no longer available for editing.",
+      });
+    }
+
+    return res.status(200).json({
+      message: "Accommodation request updated successfully.",
+    });
+  } catch (error) {
+    console.error("Update accommodation request error:", error);
+
+    return res.status(500).json({
+      message: "Unable to update accommodation request.",
+    });
+  }
+}
+
+
+// Citizen: delete their own pending accommodation request
+export async function deleteMyAccommodationRequest(req, res) {
+  try {
+    const { id } = req.params;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).json({
+        message: "Invalid accommodation request ID.",
+      });
+    }
+
+    const result = await accommodationRequests.deleteOne({
+      _id: new ObjectId(id),
+      citizenId: req.user.id,
+      status: "pending",
+    });
+
+    if (result.deletedCount === 0) {
+      return res.status(404).json({
+        message: "Pending accommodation request not found.",
+      });
+    }
+
+    return res.status(200).json({
+      message: "Accommodation request deleted successfully.",
+    });
+  } catch (error) {
+    console.error("Delete accommodation request error:", error);
+
+    return res.status(500).json({
+      message: "Unable to delete accommodation request.",
+    });
+  }
+}
