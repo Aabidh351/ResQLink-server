@@ -118,6 +118,7 @@ export async function getOrganizationShelters(req, res) {
 
 
 // Get shelters waiting for administrator verification
+
 export async function getPendingShelters(req, res) {
   try {
     const pendingShelters = await shelters
@@ -125,7 +126,13 @@ export async function getPendingShelters(req, res) {
       .sort({ createdAt: -1 })
       .toArray();
 
-    return res.status(200).json(pendingShelters);
+    const formattedShelters = pendingShelters.map((shelter) => ({
+      ...shelter,
+      availableCapacity:
+        shelter.totalCapacity - shelter.occupied - (shelter.reserved || 0),
+    }));
+
+    return res.status(200).json(formattedShelters);
   } catch (error) {
     console.error("Get pending shelters error:", error);
 
@@ -134,6 +141,7 @@ export async function getPendingShelters(req, res) {
     });
   }
 }
+
 
 // Approve or reject a shelter
 export async function reviewShelter(req, res) {

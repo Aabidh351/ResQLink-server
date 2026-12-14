@@ -10,13 +10,12 @@ import profileRoutes from "./routes/profile.routes.js";
 import shelterRoutes from "./routes/shelter.routes.js";
 import adminRoutes from "./routes/admin.routes.js";
 import organizationApplicationRoutes from "./routes/organization-application.routes.js";
+import accommodationRoutes from "./routes/accommodation.routes.js";
 
 const app = express();
 const port = process.env.PORT || 5000;
 
 app.use(cors());
-
-// Test
 
 
 app.all("/api/auth/*splat", toNodeHandler(auth));
@@ -43,6 +42,8 @@ app.use("/api/shelters", shelterRoutes);
 app.use("/api/admin", adminRoutes);
 
 app.use("/api/organization-applications", organizationApplicationRoutes);
+
+app.use("/api/accommodations", accommodationRoutes);
 
 async function startServer() {
   await connectToMongoDB();
