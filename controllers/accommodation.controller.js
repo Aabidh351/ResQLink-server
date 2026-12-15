@@ -162,8 +162,11 @@ export async function getMyAccommodationRequests(req, res) {
 // Organization: retrieve requests for its shelters
 export async function getOrganizationAccommodationRequests(req, res) {
   try {
+    // Find shelters belonging to the logged-in organization.
     const organizationShelters = await shelters
-      .find({ organizationId: req.user.id })
+      .find({
+        organizationId: req.user.id,
+      })
       .project({ _id: 1 })
       .toArray();
 
@@ -171,6 +174,12 @@ export async function getOrganizationAccommodationRequests(req, res) {
       (shelter) => shelter._id
     );
 
+    // Return an empty array if the organization has no shelters.
+    if (shelterIds.length === 0) {
+      return res.status(200).json([]);
+    }
+
+    // Get accommodation requests for the organization's shelters.
     const requests = await accommodationRequests
       .aggregate([
         {
@@ -187,7 +196,51 @@ export async function getOrganizationAccommodationRequests(req, res) {
           },
         },
         {
-          $unwind: "$shelter",
+          $unwind: {
+            path: "$shelter",
+            preserveNullAndEmptyArrays: true,
+          },
+        },
+        {
+          $lookup: {
+            from: "user",
+            let: {
+              citizenId: "$citizenId",
+            },
+            pipeline: [
+              {
+                $match: {
+                  $expr: {
+                    $eq: [
+                      "$_id",
+                      {
+                        $convert: {
+                          input: "$$citizenId",
+                          to: "objectId",
+                          onError: null,
+                          onNull: null,
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+              {
+                $project: {
+                  name: 1,
+                  email: 1,
+                  phone: 1,
+                },
+              },
+            ],
+            as: "citizen",
+          },
+        },
+        {
+          $unwind: {
+            path: "$citizen",
+            preserveNullAndEmptyArrays: true,
+          },
         },
         {
           $sort: {
@@ -199,10 +252,13 @@ export async function getOrganizationAccommodationRequests(req, res) {
 
     return res.status(200).json(requests);
   } catch (error) {
-    console.error("Get organization accommodation requests error:", error);
+    console.error(
+      "Get organization accommodation requests error:",
+      error
+    );
 
     return res.status(500).json({
-      message: "Unable to retrieve accommodation requests.",
+      message: "Unable to fetch accommodation requests.",
     });
   }
 }
