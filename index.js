@@ -11,6 +11,7 @@ import shelterRoutes from "./routes/shelter.routes.js";
 import adminRoutes from "./routes/admin.routes.js";
 import organizationApplicationRoutes from "./routes/organization-application.routes.js";
 import accommodationRoutes from "./routes/accommodation.routes.js";
+import volunteerApplicationRoutes from "./routes/volunteer-application.routes.js";
 
 const app = express();
 const port = process.env.PORT || 5000;
@@ -44,6 +45,8 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/organization-applications", organizationApplicationRoutes);
 
 app.use("/api/accommodations", accommodationRoutes);
+
+app.use("/api/volunteer-applications", volunteerApplicationRoutes);
 
 async function startServer() {
   await connectToMongoDB();

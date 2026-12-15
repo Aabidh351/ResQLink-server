@@ -9,7 +9,11 @@ import {
   updateAssistanceRequest,
   getIncomingAssistanceRequests,
   updateAssistanceRequestStatus,
-  getOrganizationRequestHistory
+  getOrganizationRequestHistory,
+  getApprovedVolunteers,
+  assignVolunteerToRequest,
+  getMyVolunteerTasks,
+  updateVolunteerTaskStatus,
 } from "../controllers/assistance.controller.js";
 
 const router = express.Router();
@@ -49,6 +53,22 @@ router.get(
   getOrganizationRequestHistory
 );
 
+// Organization: view approved volunteers
+router.get(
+  "/volunteers",
+  authenticate,
+  authorize("organization"),
+  getApprovedVolunteers
+);
+
+// Volunteer: view assigned tasks
+router.get(
+  "/volunteer-tasks",
+  authenticate,
+  authorize("volunteer"),
+  getMyVolunteerTasks
+);
+
 router.get(
   "/:id",
   authenticate,
@@ -68,6 +88,23 @@ router.patch(
   authenticate,
   authorize("organization"),
   updateAssistanceRequestStatus
+);
+
+
+// Organization: assign a volunteer to an assistance request
+router.patch(
+  "/:id/assign/:volunteerId",
+  authenticate,
+  authorize("organization"),
+  assignVolunteerToRequest
+);
+
+// Volunteer: update assigned task progress
+router.patch(
+  "/:id/volunteer-status",
+  authenticate,
+  authorize("volunteer"),
+  updateVolunteerTaskStatus
 );
 
 

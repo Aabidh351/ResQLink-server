@@ -1,3 +1,4 @@
+
 export function authorize(...allowedRoles) {
   return (req, res, next) => {
     if (!req.user) {
@@ -6,7 +7,13 @@ export function authorize(...allowedRoles) {
       });
     }
 
-    if (!allowedRoles.includes(req.user.role)) {
+    const userRole = req.user.role?.toLowerCase();
+
+    const normalizedRoles = allowedRoles.map((role) =>
+      role.toLowerCase()
+    );
+
+    if (!normalizedRoles.includes(userRole)) {
       return res.status(403).json({
         message: "You are not authorized to perform this action.",
       });

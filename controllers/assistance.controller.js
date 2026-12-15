@@ -6,7 +6,6 @@ export async function createAssistanceRequest(req, res) {
   try {
     const { type, description, location, peopleCount } = req.body;
 
-    // Validate required fields
     if (
       !type?.trim() ||
       !description?.trim() ||
@@ -27,23 +26,27 @@ export async function createAssistanceRequest(req, res) {
     }
 
     const assistanceRequest = {
-  userId: req.user.id,
+      userId: req.user.id,
+      requester: {
+        name: req.user.name,
+        email: req.user.email,
+        phone: req.user.phone || null,
+      },
+      type: type.trim(),
+      description: description.trim(),
+      location: location.trim(),
+      peopleCount: count,
 
-  requester: {
-    name: req.user.name,
-    email: req.user.email,
-    phone: req.user.phone || null,
-  },
+      // Organization and volunteer assignment
+      organizationId: null,
+      assignedVolunteerId: null,
+      assignedVolunteerName: null,
+      assignedAt: null,
 
-  type: type.trim(),
-  description: description.trim(),
-  location: location.trim(),
-  peopleCount: count,
-
-  status: "pending",
-  createdAt: new Date(),
-  updatedAt: new Date(),
-};
+      status: "pending",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
 
     const result = await db
       .collection("assistanceRequests")
@@ -73,9 +76,7 @@ export async function getMyAssistanceRequests(req, res) {
       .sort({ createdAt: -1 })
       .toArray();
 
-    return res.status(200).json({
-      requests,
-    });
+    return res.status(200).json({ requests });
   } catch (error) {
     console.error("Get assistance requests error:", error);
 
@@ -158,7 +159,6 @@ export async function getAssistanceRequestById(req, res) {
   }
 }
 
-
 export async function updateAssistanceRequest(req, res) {
   try {
     const { id } = req.params;
@@ -222,21 +222,26 @@ export async function updateAssistanceRequest(req, res) {
   }
 }
 
+
 export async function getIncomingAssistanceRequests(req, res) {
   try {
     const requests = await db
       .collection("assistanceRequests")
       .find({
-  status: {
-    $in: ["pending", "accepted", "in-progress"],
-  },
-})
+        $or: [
+          { status: "pending" },
+          {
+            organizationId: req.user.id,
+            status: {
+              $in: ["accepted", "in-progress", "completed"],
+            },
+          },
+        ],
+      })
       .sort({ createdAt: -1 })
       .toArray();
 
-    return res.status(200).json({
-      requests,
-    });
+    return res.status(200).json({ requests });
   } catch (error) {
     console.error("Get incoming assistance requests error:", error);
 
@@ -245,8 +250,6 @@ export async function getIncomingAssistanceRequests(req, res) {
     });
   }
 }
-
-
 
 export async function updateAssistanceRequestStatus(req, res) {
   try {
@@ -260,44 +263,51 @@ export async function updateAssistanceRequestStatus(req, res) {
     }
 
     const allowedTransitions = {
-      accepted: {
-        from: "pending",
-      },
-      rejected: {
-        from: "pending",
-      },
-      "in-progress": {
-        from: "accepted",
-      },
-      completed: {
-        from: "in-progress",
-      },
+      accepted: "pending",
+      rejected: "pending",
     };
 
-    const transition = allowedTransitions[status];
+    const previousStatus = allowedTransitions[status];
 
-    if (!transition) {
+    if (!previousStatus) {
       return res.status(400).json({
         message: "Invalid request status.",
       });
     }
 
+    // Pending requests can be claimed by an organization.
+    // Later status changes are restricted to the owning organization.
+    const filter = {
+      _id: new ObjectId(id),
+      status: previousStatus,
+    };
+
+    if (status === "accepted" || status === "rejected") {
+      filter.organizationId = null;
+    } else {
+      filter.organizationId = req.user.id;
+    }
+
+    const updateFields = {
+      status,
+      updatedAt: new Date(),
+    };
+
+    if (status === "accepted" || status === "rejected") {
+      updateFields.organizationId = req.user.id;
+    }
+
     const result = await db.collection("assistanceRequests").updateOne(
+      filter,
       {
-        _id: new ObjectId(id),
-        status: transition.from,
-      },
-      {
-        $set: {
-          status,
-          updatedAt: new Date(),
-        },
+        $set: updateFields,
       }
     );
 
     if (result.matchedCount === 0) {
       return res.status(404).json({
-        message: "Request not found or status transition not allowed.",
+        message:
+          "Request not found, already claimed, or status transition not allowed.",
       });
     }
 
@@ -313,12 +323,12 @@ export async function updateAssistanceRequestStatus(req, res) {
   }
 }
 
-
 export async function getOrganizationRequestHistory(req, res) {
   try {
     const requests = await db
       .collection("assistanceRequests")
       .find({
+        organizationId: req.user.id,
         status: {
           $in: ["completed", "rejected"],
         },
@@ -336,3 +346,172 @@ export async function getOrganizationRequestHistory(req, res) {
   }
 }
 
+
+export async function getApprovedVolunteers(req, res) {
+  try {
+    const volunteers = await db
+      .collection("user")
+      .find(
+        { role: "volunteer" },
+        {
+          projection: {
+            name: 1,
+            email: 1,
+            phone: 1,
+          },
+        }
+      )
+      .toArray();
+
+    return res.status(200).json({
+      volunteers: volunteers.map((volunteer) => ({
+        id: volunteer._id.toString(),
+        name: volunteer.name,
+        email: volunteer.email,
+        phone: volunteer.phone || null,
+      })),
+    });
+  } catch (error) {
+    console.error("Get approved volunteers error:", error);
+
+    return res.status(500).json({
+      message: "Unable to retrieve volunteers.",
+    });
+  }
+}
+
+export async function assignVolunteerToRequest(req, res) {
+  try {
+    const { id, volunteerId } = req.params;
+
+    if (!ObjectId.isValid(id) || !ObjectId.isValid(volunteerId)) {
+      return res.status(400).json({
+        message: "Invalid request or volunteer ID.",
+      });
+    }
+
+    const volunteer = await db.collection("user").findOne({
+      _id: new ObjectId(volunteerId),
+      role: "volunteer",
+    });
+
+    if (!volunteer) {
+      return res.status(404).json({
+        message: "Approved volunteer not found.",
+      });
+    }
+
+    const result = await db.collection("assistanceRequests").updateOne(
+      {
+        _id: new ObjectId(id),
+        organizationId: req.user.id,
+        status: "accepted",
+        assignedVolunteerId: null,
+      },
+      {
+        $set: {
+          assignedVolunteerId: volunteer._id.toString(),
+          assignedVolunteerName: volunteer.name,
+          assignedAt: new Date(),
+          updatedAt: new Date(),
+        },
+      }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).json({
+        message:
+          "Request not found, not owned by your organization, or already assigned.",
+      });
+    }
+
+    return res.status(200).json({
+      message: "Volunteer assigned successfully.",
+    });
+  } catch (error) {
+    console.error("Assign volunteer error:", error);
+
+    return res.status(500).json({
+      message: "Unable to assign volunteer.",
+    });
+  }
+}
+
+
+
+export async function getMyVolunteerTasks(req, res) {
+  try {
+    const tasks = await db
+      .collection("assistanceRequests")
+      .find({
+        assignedVolunteerId: req.user.id,
+      })
+      .sort({ assignedAt: -1 })
+      .toArray();
+
+    return res.status(200).json({ tasks });
+  } catch (error) {
+    console.error("Get volunteer tasks error:", error);
+
+    return res.status(500).json({
+      message: "Unable to retrieve assigned tasks.",
+    });
+  }
+}
+
+export async function updateVolunteerTaskStatus(req, res) {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    if (!ObjectId.isValid(id)) {
+      return res.status(400).json({
+        message: "Invalid request ID.",
+      });
+    }
+
+    const allowedTransitions = {
+      "in-progress": "accepted",
+      completed: "in-progress",
+    };
+
+    const previousStatus = allowedTransitions[status];
+
+    if (!previousStatus) {
+      return res.status(400).json({
+        message: "Invalid task status.",
+      });
+    }
+
+    const result = await db.collection("assistanceRequests").updateOne(
+      {
+        _id: new ObjectId(id),
+        assignedVolunteerId: req.user.id,
+        status: previousStatus,
+      },
+      {
+        $set: {
+          status,
+          updatedAt: new Date(),
+        },
+      }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).json({
+        message:
+          "Assigned task not found or status transition not allowed.",
+      });
+    }
+
+    return res.status(200).json({
+      message: `Task marked as ${status} successfully.`,
+    });
+  } catch (error) {
+    console.error("Update volunteer task status error:", error);
+
+    return res.status(500).json({
+      message: "Unable to update task status.",
+    });
+  }
+}
